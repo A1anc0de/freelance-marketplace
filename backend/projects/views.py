@@ -1,3 +1,4 @@
+
 from rest_framework import generics, permissions
 from rest_framework.exceptions import PermissionDenied
 
@@ -6,9 +7,18 @@ from .serializers import ProjectSerializer
 
 
 class ProjectListCreateView(generics.ListCreateAPIView):
-    queryset = Project.objects.all().order_by('-created_at')
     serializer_class = ProjectSerializer
     permission_classes = [permissions.IsAuthenticated]
+
+    def get_queryset(self):
+        user = self.request.user
+
+        if user.role == 'client':
+            return Project.objects.filter(
+                owner=user
+            ).order_by('-created_at')
+
+        return Project.objects.all().order_by('-created_at')
 
     def perform_create(self, serializer):
         if self.request.user.role != 'client':
