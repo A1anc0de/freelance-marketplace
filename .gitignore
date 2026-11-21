@@ -1,0 +1,28 @@
+
+# Python
+__pycache__/
+*.py[cod]
+venv/
+env/
+.venv/
+
+# Django
+*.sqlite3
+.env
+
+# React / Node
+node_modules/
+dist/
+
+# Credentials
+token.txt
+replacements.txt
+
+# Environment variables
+.env.*
+!.env.example
+
+# Editor and operating system
+.vscode/
+.DS_Store
+Thumbs.db
