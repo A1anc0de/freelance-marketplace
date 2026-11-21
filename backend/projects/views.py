@@ -1,4 +1,5 @@
 from rest_framework import generics, permissions
+from rest_framework.exceptions import PermissionDenied
 
 from .models import Project
 from .serializers import ProjectSerializer
@@ -10,6 +11,11 @@ class ProjectListCreateView(generics.ListCreateAPIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def perform_create(self, serializer):
+        if self.request.user.role != 'client':
+            raise PermissionDenied(
+                'Only clients can create projects.'
+            )
+
         serializer.save(owner=self.request.user)
 
 
@@ -20,7 +26,7 @@ class ProjectDetailView(generics.RetrieveUpdateDestroyAPIView):
 
     def perform_update(self, serializer):
         if serializer.instance.owner != self.request.user:
-            raise permissions.PermissionDenied(
+            raise PermissionDenied(
                 'You can only update your own projects.'
             )
 
@@ -28,7 +34,7 @@ class ProjectDetailView(generics.RetrieveUpdateDestroyAPIView):
 
     def perform_destroy(self, instance):
         if instance.owner != self.request.user:
-            raise permissions.PermissionDenied(
+            raise PermissionDenied(
                 'You can only delete your own projects.'
             )
 
