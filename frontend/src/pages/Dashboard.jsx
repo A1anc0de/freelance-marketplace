@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import api from '../services/api';
+import ThemeToggle from '../components/ThemeToggle';
 
 function Dashboard() {
   const { user, logout } = useAuth();
@@ -22,7 +23,10 @@ function Dashboard() {
   const [submitting, setSubmitting] = useState(false);
   const [updatingApplication, setUpdatingApplication] = useState(null);
 
-  // Fetch projects and incoming applications
+  const [projectSearch, setProjectSearch] = useState('');
+  const [applicationFilter, setApplicationFilter] = useState('all');
+
+  // Fetch projects and applications
   const fetchData = async () => {
     try {
       setError('');
@@ -42,9 +46,131 @@ function Dashboard() {
     }
   };
 
+
+  const [editingProjectId, setEditingProjectId] = useState(null);
+
+  const [editFormData, setEditFormData] = useState({
+    title: '',
+    description: '',
+    budget: '',
+  });
+
+  const [updatingProject, setUpdatingProject] = useState(false);
+
+
   useEffect(() => {
     fetchData();
   }, []);
+
+  // Track the currently visible dashboard section
+  useEffect(() => {
+    const sectionIds = [
+      'overview',
+      'projects',
+      'applications',
+      'post-project',
+    ];
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visibleSections = entries
+          .filter((entry) => entry.isIntersecting)
+          .sort(
+            (a, b) => b.intersectionRatio - a.intersectionRatio
+          );
+
+        if (visibleSections.length > 0) {
+          setActiveSection(visibleSections[0].target.id);
+        }
+      },
+      {
+        rootMargin: '-100px 0px -55% 0px',
+        threshold: [0.1, 0.25, 0.5],
+      }
+    );
+
+    sectionIds.forEach((id) => {
+      const section = document.getElementById(id);
+
+      if (section) {
+        observer.observe(section);
+      }
+    });
+
+    return () => observer.disconnect();
+  }, []);
+
+  // Automatically dismiss notifications
+  useEffect(() => {
+    if (!success && !error) return;
+
+    const timer = setTimeout(() => {
+      setSuccess('');
+      setError('');
+    }, 3500);
+
+    return () => clearTimeout(timer);
+  }, [success, error]);
+
+  // Project statistics
+  const totalProjects = projects.length;
+  const totalApplications = applications.length;
+
+  const pendingApplications = applications.filter(
+    (application) => application.status === 'pending'
+  ).length;
+
+  const acceptedApplications = applications.filter(
+    (application) => application.status === 'accepted'
+  ).length;
+
+  // Latest applications
+  const recentApplications = [...applications]
+    .sort(
+      (a, b) =>
+        new Date(b.created_at) - new Date(a.created_at)
+    )
+    .slice(0, 5);
+
+  // Project search
+  const filteredProjects = projects.filter((project) =>
+    project.title.toLowerCase().includes(projectSearch.toLowerCase())
+  );
+
+  // Application status filter
+  const filteredApplications = applications.filter((application) => {
+    if (applicationFilter === 'all') return true;
+
+    return application.status === applicationFilter;
+  });
+
+  // Count applications belonging to a project
+  const getProjectApplicationCount = (projectId) => {
+    return applications.filter(
+      (application) =>
+        String(application.project) === String(projectId)
+    ).length;
+  };
+
+  // Dynamic sidebar
+  const [activeSection, setActiveSection] = useState('overview');
+
+  const formatDate = (date) => {
+    if (!date) return 'Date unavailable';
+
+    return new Date(date).toLocaleDateString('en-IN', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    });
+  };
+
+  const formatBudget = (budget) => {
+    return Number(budget).toLocaleString('en-IN', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+  };
 
   const handleChange = (e) => {
     setFormData({
@@ -53,7 +179,74 @@ function Dashboard() {
     });
   };
 
-  // Create a project
+  // Start editing a project
+  const handleEditClick = (project) => {
+    setEditingProjectId(project.id);
+
+    setEditFormData({
+      title: project.title,
+      description: project.description,
+      budget: project.budget,
+    });
+
+    setError('');
+    setSuccess('');
+  };
+
+  // Handle changes in the edit form
+  const handleEditChange = (e) => {
+    setEditFormData({
+      ...editFormData,
+      [e.target.name]: e.target.value,
+    });
+  };
+
+  // Cancel editing
+  const handleCancelEdit = () => {
+    setEditingProjectId(null);
+
+    setEditFormData({
+      title: '',
+      description: '',
+      budget: '',
+    });
+  };
+
+  // Save project changes
+  const handleUpdateProject = async (e, projectId) => {
+    e.preventDefault();
+
+    setError('');
+    setSuccess('');
+    setUpdatingProject(true);
+
+    try {
+      await api.patch(`/projects/${projectId}/`, {
+        ...editFormData,
+        budget: Number(editFormData.budget),
+      });
+
+      setEditingProjectId(null);
+
+      setEditFormData({
+        title: '',
+        description: '',
+        budget: '',
+      });
+
+      setSuccess('Project updated successfully.');
+
+      await fetchData();
+    } catch (err) {
+      setError(
+        err.response?.data?.detail || 'Unable to update project.'
+      );
+    } finally {
+      setUpdatingProject(false);
+    }
+  };
+
+  // Create project
   const handleSubmit = async (e) => {
     e.preventDefault();
 
@@ -85,7 +278,7 @@ function Dashboard() {
     }
   };
 
-  // Delete a project
+  // Delete project
   const handleDelete = async (projectId) => {
     const confirmed = window.confirm(
       'Are you sure you want to delete this project? Its applications will also be deleted.'
@@ -99,12 +292,6 @@ function Dashboard() {
 
       await api.delete(`/projects/${projectId}/`);
 
-      setProjects((previousProjects) =>
-        previousProjects.filter(
-          (project) => project.id !== projectId
-        )
-      );
-
       setSuccess('Project deleted successfully.');
 
       await fetchData();
@@ -113,7 +300,7 @@ function Dashboard() {
     }
   };
 
-  // Accept or reject an application
+  // Accept or reject application
   const handleApplicationStatus = async (applicationId, status) => {
     try {
       setError('');
@@ -121,12 +308,10 @@ function Dashboard() {
       setUpdatingApplication(applicationId);
 
       await api.patch(`/applications/${applicationId}/`, {
-        status: status,
+        status,
       });
 
-      setSuccess(
-        `Application ${status} successfully.`
-      );
+      setSuccess(`Application ${status} successfully.`);
 
       await fetchData();
     } catch (err) {
@@ -139,268 +324,689 @@ function Dashboard() {
     }
   };
 
+  const inputClass =
+    'w-full rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-100 dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:placeholder:text-slate-500 dark:focus:border-blue-500 dark:focus:ring-blue-900';
+
+  const statusClass = {
+    pending:
+      'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/40 dark:text-yellow-300',
+    accepted:
+      'bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300',
+    rejected:
+      'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300',
+  };
+
+  const navItems = [
+    { label: 'Overview', href: '#overview', icon: '▦' },
+    { label: 'My Projects', href: '#projects', icon: '▤' },
+    { label: 'Applications', href: '#applications', icon: '♧' },
+    { label: 'Post a Project', href: '#post-project', icon: '+' },
+  ];
+
+  const statCards = [
+    {
+      label: 'Total Projects',
+      value: totalProjects,
+      icon: '▤',
+      color: 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300',
+    },
+    {
+      label: 'Total Applications',
+      value: totalApplications,
+      icon: '♧',
+      color: 'bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300',
+    },
+    {
+      label: 'Pending Applications',
+      value: pendingApplications,
+      icon: '◷',
+      color: 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/40 dark:text-yellow-300',
+    },
+    {
+      label: 'Accepted Applications',
+      value: acceptedApplications,
+      icon: '✓',
+      color: 'bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300',
+    },
+  ];
+
   return (
-    <div className="min-h-screen bg-gray-100">
+    <div className="min-h-screen bg-slate-50 text-slate-800 transition-colors duration-200 dark:bg-slate-950 dark:text-white">
 
-      {/* Navbar */}
-      <nav className="bg-white shadow px-6 py-4 flex justify-between items-center">
-        <h1 className="text-xl font-bold text-blue-600">
-          Freelance Marketplace
-        </h1>
+      <div className="flex min-h-screen flex-col lg:flex-row">
 
-        <div className="flex items-center gap-4">
-          <span className="text-gray-700">
-            {user?.username}
-          </span>
+        {/* Sidebar */}
+        <aside className="flex w-full shrink-0 flex-col border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900 lg:sticky lg:top-0 lg:h-screen lg:w-64 lg:border-r lg:border-b-0">
 
-          <button
-            onClick={logout}
-            className="bg-red-600 text-white px-4 py-2 rounded-lg hover:bg-red-700"
-          >
-            Logout
-          </button>
-        </div>
-      </nav>
+          <div className="border-b border-slate-200 px-6 py-6 dark:border-slate-800">
+            <h1 className="text-xl font-bold tracking-tight text-blue-600 dark:text-blue-400">
+              Freelance Marketplace
+            </h1>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              Client Workspace
+            </p>
+          </div>
 
-      <main className="max-w-6xl mx-auto p-6">
+          <div className="px-4 py-5">
+            <p className="mb-3 px-3 text-xs font-semibold uppercase tracking-wider text-slate-400">
+              Workspace
+            </p>
 
-        <h2 className="text-3xl font-bold text-gray-800 mb-2">
-          Client Dashboard
-        </h2>
+            <nav className="flex flex-wrap gap-1 lg:flex-col">
+              {navItems.map((item) => (
+                <a
+                  key={item.href}
+                  href={item.href}
+                  aria-current={
+                    activeSection === item.href.substring(1)
+                      ? 'location'
+                      : undefined
+                  }
+                  className={`flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-medium transition ${activeSection === item.href.substring(1)
+                    ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300'
+                    : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+                    }`}
+                >
+                  <span className="text-lg">{item.icon}</span>
+                  {item.label}
+                </a>
+              ))}
+            </nav>
+          </div>
 
-        <p className="text-gray-600 mb-8">
-          Create projects and manage freelancer applications.
-        </p>
-
-        {/* Messages */}
-        {error && (
-          <p className="bg-red-100 text-red-700 p-3 rounded-lg mb-4">
-            {error}
-          </p>
-        )}
-
-        {success && (
-          <p className="bg-green-100 text-green-700 p-3 rounded-lg mb-4">
-            {success}
-          </p>
-        )}
-
-        {/* Create Project Form */}
-        <section className="bg-white rounded-xl shadow p-6 mb-8">
-
-          <h3 className="text-xl font-semibold mb-5">
-            Create New Project
-          </h3>
-
-          <form onSubmit={handleSubmit} className="space-y-4">
-
-            <div>
-              <label className="block text-sm font-medium mb-1">
-                Project Title
-              </label>
-
-              <input
-                type="text"
-                name="title"
-                value={formData.title}
-                onChange={handleChange}
-                required
-                maxLength={200}
-                placeholder="Enter project title"
-                className="w-full border rounded-lg px-4 py-2"
-              />
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium mb-1">
-                Description
-              </label>
-
-              <textarea
-                name="description"
-                value={formData.description}
-                onChange={handleChange}
-                required
-                rows="4"
-                placeholder="Describe your project"
-                className="w-full border rounded-lg px-4 py-2"
-              />
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium mb-1">
-                Budget
-              </label>
-
-              <input
-                type="number"
-                name="budget"
-                value={formData.budget}
-                onChange={handleChange}
-                required
-                min="0.01"
-                step="0.01"
-                placeholder="Enter project budget"
-                className="w-full border rounded-lg px-4 py-2"
-              />
+          <div className="mt-auto border-t border-slate-200 p-4 dark:border-slate-800">
+            <div className="mb-4 rounded-lg bg-slate-50 p-3 dark:bg-slate-800">
+              <p className="truncate text-sm font-semibold">
+                {user?.username}
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Client Account
+              </p>
             </div>
 
             <button
-              type="submit"
-              disabled={submitting}
-              className="bg-blue-600 text-white px-6 py-2 rounded-lg hover:bg-blue-700 disabled:opacity-50"
+              onClick={logout}
+              className="w-full rounded-lg px-3 py-2.5 text-left text-sm font-medium text-red-600 transition hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/30"
             >
-              {submitting ? 'Creating...' : 'Create Project'}
+              ↪ Logout
             </button>
+          </div>
+        </aside>
 
-          </form>
-        </section>
+        {/* Main Content */}
+        <main className="min-w-0 flex-1">
 
-        {/* Project List */}
-        <section className="mb-10">
-
-          <h3 className="text-xl font-semibold mb-5">
-            My Projects
-          </h3>
-
-          {loading ? (
-            <p>Loading projects...</p>
-          ) : projects.length === 0 ? (
-            <div className="bg-white rounded-xl shadow p-8 text-center">
-              <p className="text-gray-500">
-                You haven't created any projects yet.
+          {/* Topbar */}
+          <header className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-200 bg-white/90 px-5 py-4 backdrop-blur dark:border-slate-800 dark:bg-slate-900/90 sm:px-8">
+            <div>
+              <p className="text-sm text-slate-500 dark:text-slate-400">
+                Client Workspace
               </p>
+              <h2 className="text-lg font-bold">
+                Dashboard
+              </h2>
             </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
 
-              {projects.map((project) => (
-                <div
-                  key={project.id}
-                  className="bg-white rounded-xl shadow p-6"
-                >
+            <div className="flex items-center gap-3">
+              <ThemeToggle />
 
-                  <h4 className="text-xl font-bold text-gray-800">
-                    {project.title}
-                  </h4>
+              <div className="hidden text-right sm:block">
+                <p className="text-sm font-semibold">
+                  {user?.username}
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Client
+                </p>
+              </div>
+            </div>
+          </header>
 
-                  <p className="text-gray-600 mt-3">
-                    {project.description}
+          <div className="mx-auto max-w-7xl space-y-8 p-5 sm:p-8">
+
+
+            {/* Overview */}
+            <section id="overview" className="scroll-mt-24">
+
+              <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+                <div>
+                  <h2 className="text-2xl font-bold tracking-tight sm:text-3xl">
+                    Welcome back, {user?.username || 'Client'}
+                  </h2>
+                  <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
+                    Here's an overview of your projects and freelancer applications.
                   </p>
-
-                  <p className="text-blue-600 font-semibold mt-4">
-                    Budget: ₹{project.budget}
-                  </p>
-
-                  <button
-                    onClick={() => handleDelete(project.id)}
-                    className="mt-5 bg-red-600 text-white px-4 py-2 rounded-lg hover:bg-red-700"
-                  >
-                    Delete Project
-                  </button>
-
                 </div>
-              ))}
 
-            </div>
-          )}
-
-        </section>
-
-        {/* Incoming Applications */}
-        <section>
-
-          <h3 className="text-xl font-semibold mb-5">
-            Incoming Applications
-          </h3>
-
-          {loading ? (
-            <p>Loading applications...</p>
-          ) : applications.length === 0 ? (
-            <div className="bg-white rounded-xl shadow p-8 text-center">
-              <p className="text-gray-500">
-                No freelancers have applied to your projects yet.
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-5">
-
-              {applications.map((application) => (
-                <div
-                  key={application.id}
-                  className="bg-white rounded-xl shadow p-6"
+                <a
+                  href="#post-project"
+                  className="inline-flex w-fit items-center justify-center rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700"
                 >
+                  + Post a Project
+                </a>
+              </div>
 
-                  <h4 className="text-lg font-bold text-gray-800">
-                    {application.project_title}
-                  </h4>
+              {/* Statistics */}
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                {statCards.map((stat) => (
+                  <div
+                    key={stat.label}
+                    className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900"
+                  >
+                    <div className="flex items-center justify-between">
+                      <p className="text-sm font-medium text-slate-500 dark:text-slate-400">
+                        {stat.label}
+                      </p>
 
-                  <p className="mt-2 text-sm text-gray-500">
-                    Freelancer: {application.freelancer}
-                  </p>
+                      <span className={`flex h-10 w-10 items-center justify-center rounded-lg text-lg font-bold ${stat.color}`}>
+                        {stat.icon}
+                      </span>
+                    </div>
 
-                  <div className="mt-4">
-                    <h5 className="font-semibold text-gray-700">
-                      Cover Letter
-                    </h5>
-
-                    <p className="mt-2 whitespace-pre-wrap text-gray-600">
-                      {application.cover_letter}
+                    <p className="mt-4 text-3xl font-bold tracking-tight">
+                      {loading ? '—' : stat.value}
                     </p>
                   </div>
+                ))}
+              </div>
+            </section>
 
-                  <p className="mt-4">
-                    Status:{' '}
-                    <span className="font-semibold capitalize">
-                      {application.status}
-                    </span>
+            {/* Recent Applications */}
+            <section className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900 sm:p-6">
+
+              <div className="mb-5 flex items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-lg font-bold">
+                    Recent Applications
+                  </h3>
+                  <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                    The latest applications received for your projects.
                   </p>
-
-                  {application.status === 'pending' && (
-                    <div className="flex gap-3 mt-5">
-
-                      <button
-                        onClick={() =>
-                          handleApplicationStatus(
-                            application.id,
-                            'accepted'
-                          )
-                        }
-                        disabled={updatingApplication === application.id}
-                        className="bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 disabled:opacity-50"
-                      >
-                        {updatingApplication === application.id
-                          ? 'Updating...'
-                          : 'Accept'}
-                      </button>
-
-                      <button
-                        onClick={() =>
-                          handleApplicationStatus(
-                            application.id,
-                            'rejected'
-                          )
-                        }
-                        disabled={updatingApplication === application.id}
-                        className="bg-red-600 text-white px-4 py-2 rounded-lg hover:bg-red-700 disabled:opacity-50"
-                      >
-                        {updatingApplication === application.id
-                          ? 'Updating...'
-                          : 'Reject'}
-                      </button>
-
-                    </div>
-                  )}
-
                 </div>
-              ))}
 
-            </div>
-          )}
+                <a
+                  href="#applications"
+                  className="shrink-0 text-sm font-semibold text-blue-600 hover:text-blue-700 dark:text-blue-400"
+                >
+                  View all
+                </a>
+              </div>
 
-        </section>
+              {loading ? (
+                <p className="py-6 text-sm text-slate-500 dark:text-slate-400">
+                  Loading applications...
+                </p>
+              ) : recentApplications.length === 0 ? (
+                <p className="py-6 text-sm text-slate-500 dark:text-slate-400">
+                  No applications received yet.
+                </p>
+              ) : (
+                <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {recentApplications.map((application) => (
+                    <div
+                      key={application.id}
+                      className="flex flex-col justify-between gap-3 py-4 sm:flex-row sm:items-center"
+                    >
+                      <div>
+                        <p className="font-semibold">
+                          {application.project_title}
+                        </p>
+                        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                          From {application.freelancer}
+                        </p>
+                        <p className="mt-1 text-xs text-slate-400">
+                          {formatDate(application.created_at)}
+                        </p>
+                      </div>
 
-      </main>
+                      <span className={`w-fit rounded-full px-3 py-1 text-xs font-semibold capitalize ${statusClass[application.status] || ''}`}>
+                        {application.status}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            {/* My Projects */}
+            <section id="projects" className="scroll-mt-24">
+
+              <div className="mb-5 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+                <div>
+                  <h3 className="text-xl font-bold">
+                    My Projects
+                  </h3>
+                  <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                    Manage your posted projects and track applications.
+                  </p>
+                </div>
+
+                <input
+                  type="search"
+                  value={projectSearch}
+                  onChange={(e) => setProjectSearch(e.target.value)}
+                  placeholder="Search projects..."
+                  className="w-full rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-900 outline-none focus:border-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-white sm:w-64"
+                />
+              </div>
+
+              {loading ? (
+                <p className="text-slate-500 dark:text-slate-400">
+                  Loading projects...
+                </p>
+              ) : projects.length === 0 ? (
+                <div className="rounded-xl border border-slate-200 bg-white p-10 text-center dark:border-slate-800 dark:bg-slate-900">
+                  <h4 className="font-semibold">
+                    No projects yet
+                  </h4>
+                  <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
+                    Create your first project to start receiving applications.
+                  </p>
+                  <a
+                    href="#post-project"
+                    className="mt-4 inline-block rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700"
+                  >
+                    Create Project
+                  </a>
+                </div>
+              ) : filteredProjects.length === 0 ? (
+                <p className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
+                  No projects match your search.
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+                  {filteredProjects.map((project) => (
+                    <div
+  key={project.id}
+  className="rounded-xl border border-slate-200 bg-white p-5 transition hover:border-blue-300 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-blue-800"
+>
+  {editingProjectId === project.id ? (
+    // Edit Project Form
+    <form
+      onSubmit={(e) => handleUpdateProject(e, project.id)}
+      className="space-y-4"
+    >
+      <div className="flex items-center justify-between">
+        <h4 className="text-lg font-bold">
+          Edit Project #{project.id}
+        </h4>
+
+        <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700 dark:bg-blue-950/50 dark:text-blue-300">
+          Editing
+        </span>
+      </div>
+
+      <div>
+        <label className="mb-2 block text-sm font-medium">
+          Project Title
+        </label>
+
+        <input
+          type="text"
+          name="title"
+          value={editFormData.title}
+          onChange={handleEditChange}
+          required
+          maxLength={200}
+          className={inputClass}
+        />
+      </div>
+
+      <div>
+        <label className="mb-2 block text-sm font-medium">
+          Description
+        </label>
+
+        <textarea
+          name="description"
+          value={editFormData.description}
+          onChange={handleEditChange}
+          required
+          rows="5"
+          className={inputClass}
+        />
+      </div>
+
+      <div>
+        <label className="mb-2 block text-sm font-medium">
+          Budget (₹)
+        </label>
+
+        <input
+          type="number"
+          name="budget"
+          value={editFormData.budget}
+          onChange={handleEditChange}
+          required
+          min="500.00"
+          step="50.00"
+          className={`${inputClass} max-w-sm`}
+        />
+      </div>
+
+      <div className="flex flex-wrap justify-end gap-3 border-t border-slate-100 pt-4 dark:border-slate-800">
+        <button
+          type="button"
+          onClick={handleCancelEdit}
+          disabled={updatingProject}
+          className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-600 transition hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+        >
+          Cancel
+        </button>
+
+        <button
+          type="submit"
+          disabled={updatingProject}
+          className="rounded-lg bg-blue-600 px-5 py-2 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {updatingProject ? 'Saving...' : 'Save Changes'}
+        </button>
+      </div>
+    </form>
+  ) : (
+    // Normal Project Display
+    <>
+      <div className="flex items-start justify-between gap-3">
+        <h4 className="text-lg font-bold">
+          {project.title}
+        </h4>
+
+        <span className="shrink-0 rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700 dark:bg-blue-950/50 dark:text-blue-300">
+          Project #{project.id}
+        </span>
+      </div>
+
+      <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-slate-600 dark:text-slate-300">
+        {project.description}
+      </p>
+
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4 dark:border-slate-800">
+        <div>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Project Budget
+          </p>
+
+          <p className="mt-1 font-bold text-blue-600 dark:text-blue-400">
+            ₹{formatBudget(project.budget)}
+          </p>
+        </div>
+
+        <div>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Applications
+          </p>
+
+          <p className="mt-1 font-bold">
+            {getProjectApplicationCount(project.id)}
+          </p>
+        </div>
+      </div>
+
+      <div className="mt-5 flex flex-wrap justify-end gap-3">
+        <button
+          type="button"
+          onClick={() => handleEditClick(project)}
+          className="rounded-lg border border-blue-200 px-4 py-2 text-sm font-semibold text-blue-600 transition hover:bg-blue-50 dark:border-blue-900 dark:text-blue-400 dark:hover:bg-blue-950/30"
+        >
+          Edit Project
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleDelete(project.id)}
+          className="rounded-lg border border-red-200 px-4 py-2 text-sm font-semibold text-red-600 transition hover:bg-red-50 dark:border-red-900 dark:text-red-400 dark:hover:bg-red-950/30"
+        >
+          Delete Project
+        </button>
+      </div>
+    </>
+  )}
+</div>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            {/* Applications */}
+            <section id="applications" className="scroll-mt-24">
+
+              <div className="mb-5">
+                <h3 className="text-xl font-bold">
+                  Manage Applications
+                </h3>
+                <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                  Review freelancer applications and manage their status.
+                </p>
+              </div>
+
+              {/* Application Filters */}
+              <div className="mb-5 flex flex-wrap gap-2">
+                {[
+                  { label: 'All', value: 'all' },
+                  { label: 'Pending', value: 'pending' },
+                  { label: 'Accepted', value: 'accepted' },
+                  { label: 'Rejected', value: 'rejected' },
+                ].map((filter) => (
+                  <button
+                    key={filter.value}
+                    onClick={() => setApplicationFilter(filter.value)}
+                    className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${applicationFilter === filter.value
+                      ? 'bg-blue-600 text-white'
+                      : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
+                      }`}
+                  >
+                    {filter.label}
+                  </button>
+                ))}
+              </div>
+
+              {loading ? (
+                <p className="text-slate-500 dark:text-slate-400">
+                  Loading applications...
+                </p>
+              ) : applications.length === 0 ? (
+                <div className="rounded-xl border border-slate-200 bg-white p-8 text-center dark:border-slate-800 dark:bg-slate-900">
+                  <p className="text-slate-500 dark:text-slate-400">
+                    No freelancers have applied to your projects yet.
+                  </p>
+                </div>
+              ) : filteredApplications.length === 0 ? (
+                <div className="rounded-xl border border-slate-200 bg-white p-8 text-center dark:border-slate-800 dark:bg-slate-900">
+                  <p className="text-slate-500 dark:text-slate-400">
+                    No {applicationFilter} applications found.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {filteredApplications.map((application) => (
+                    <div
+                      key={application.id}
+                      className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900 sm:p-6"
+                    >
+                      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
+                        <div>
+                          <h4 className="text-lg font-bold">
+                            {application.project_title}
+                          </h4>
+                          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                            Freelancer: {application.freelancer}
+                          </p>
+                          <p className="mt-1 text-xs text-slate-400">
+                            Applied on {formatDate(application.created_at)}
+                          </p>
+                        </div>
+
+                        <span className={`w-fit rounded-full px-3 py-1 text-xs font-semibold capitalize ${statusClass[application.status] || ''}`}>
+                          {application.status}
+                        </span>
+                      </div>
+
+                      <div className="mt-5">
+                        <h5 className="text-sm font-semibold">
+                          Cover Letter
+                        </h5>
+                        <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-600 dark:text-slate-300">
+                          {application.cover_letter}
+                        </p>
+                      </div>
+
+                      {application.status === 'pending' && (
+                        <div className="mt-5 flex flex-wrap gap-3 border-t border-slate-100 pt-4 dark:border-slate-800">
+                          <button
+                            onClick={() =>
+                              handleApplicationStatus(
+                                application.id,
+                                'accepted'
+                              )
+                            }
+                            disabled={updatingApplication === application.id}
+                            className="rounded-lg bg-green-600 px-5 py-2 text-sm font-semibold text-white transition hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            {updatingApplication === application.id
+                              ? 'Updating...'
+                              : 'Accept'}
+                          </button>
+
+                          <button
+                            onClick={() =>
+                              handleApplicationStatus(
+                                application.id,
+                                'rejected'
+                              )
+                            }
+                            disabled={updatingApplication === application.id}
+                            className="rounded-lg bg-red-600 px-5 py-2 text-sm font-semibold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            {updatingApplication === application.id
+                              ? 'Updating...'
+                              : 'Reject'}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            {/* Post Project */}
+            <section
+              id="post-project"
+              className="scroll-mt-24 rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900 sm:p-6"
+            >
+              <div className="mb-5">
+                <h3 className="text-xl font-bold">
+                  Post a New Project
+                </h3>
+                <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                  Describe your project and start receiving freelancer applications.
+                </p>
+              </div>
+
+              <form onSubmit={handleSubmit} className="space-y-5">
+
+                <div>
+                  <label className="mb-2 block text-sm font-medium">
+                    Project Title
+                  </label>
+                  <input
+                    type="text"
+                    name="title"
+                    value={formData.title}
+                    onChange={handleChange}
+                    required
+                    maxLength={200}
+                    placeholder="Enter project title"
+                    className={inputClass}
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-2 block text-sm font-medium">
+                    Description
+                  </label>
+                  <textarea
+                    name="description"
+                    value={formData.description}
+                    onChange={handleChange}
+                    required
+                    rows="5"
+                    placeholder="Describe your project requirements..."
+                    className={inputClass}
+                  />
+                </div>
+
+                <div className="max-w-sm">
+                  <label className="mb-2 block text-sm font-medium">
+                    Budget (₹)
+                  </label>
+                  <input
+                    type="number"
+                    name="budget"
+                    value={formData.budget}
+                    onChange={handleChange}
+                    required
+                    min="500.00"
+                    step="50.00"
+                    placeholder="Enter project budget"
+                    className={inputClass}
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="rounded-lg bg-blue-600 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {submitting ? 'Creating...' : 'Create Project'}
+                </button>
+
+              </form>
+            </section>
+
+            <footer className="border-t border-slate-200 py-5 text-center text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
+              Freelance Marketplace · Client Dashboard
+            </footer>
+
+          </div>
+        </main>
+      </div>
+      {/* Floating Notifications */}
+      {(success || error) && (
+        <div
+          role={error ? 'alert' : 'status'}
+          aria-live="polite"
+          className={`fixed bottom-5 right-5 z-50 flex max-w-sm items-start gap-3 rounded-xl border p-4 shadow-xl ${error
+            ? 'border-red-200 bg-white text-red-700 dark:border-red-900 dark:bg-slate-900 dark:text-red-300'
+            : 'border-green-200 bg-white text-green-700 dark:border-green-900 dark:bg-slate-900 dark:text-green-300'
+            }`}
+        >
+          <span className="text-lg font-bold">
+            {error ? '!' : '✓'}
+          </span>
+
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold">
+              {error ? 'Something went wrong' : 'Success'}
+            </p>
+
+            <p className="mt-1 text-sm">
+              {error || success}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSuccess('');
+              setError('');
+            }}
+            aria-label="Dismiss notification"
+            className="text-lg leading-none text-slate-400 hover:text-slate-700 dark:hover:text-white"
+          >
+            ×
+          </button>
+        </div>
+      )}
     </div>
   );
 }
