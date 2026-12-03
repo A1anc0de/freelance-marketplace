@@ -15,7 +15,6 @@ node_modules/
 dist/
 
 # Credentials
-token.txt
 replacements.txt
 
 # Environment variables
@@ -26,3 +25,5 @@ replacements.txt
 .vscode/
 .DS_Store
 Thumbs.db
+
+PROJECT_STATE.md
