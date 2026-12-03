@@ -27,3 +27,6 @@ replacements.txt
 Thumbs.db
 
 PROJECT_STATE.md
+
+# Django static files
+staticfiles/
