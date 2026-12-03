@@ -37,6 +37,10 @@ class ApplicationListCreateView(generics.ListCreateAPIView):
             raise PermissionDenied(
                 'You cannot apply to your own project.'
             )
+        if project.status == Project.Status.COMPLETED:
+            raise PermissionDenied(
+                'You cannot apply to a completed project.'
+            )
 
         if Application.objects.filter(
             project=project,

@@ -56,7 +56,7 @@ function Dashboard() {
   });
 
   const [updatingProject, setUpdatingProject] = useState(false);
-
+  const [updatingProjectStatus, setUpdatingProjectStatus] = useState(null);
 
   useEffect(() => {
     fetchData();
@@ -245,6 +245,30 @@ function Dashboard() {
       setUpdatingProject(false);
     }
   };
+
+  // Update project status
+const handleProjectStatusChange = async (projectId, status) => {
+  setError('');
+  setSuccess('');
+  setUpdatingProjectStatus(projectId);
+
+  try {
+    await api.patch(`/projects/${projectId}/`, {
+      status,
+    });
+
+    setSuccess('Project status updated successfully.');
+
+    await fetchData();
+  } catch (err) {
+    setError(
+      err.response?.data?.detail ||
+      'Unable to update project status.'
+    );
+  } finally {
+    setUpdatingProjectStatus(null);
+  }
+};
 
   // Create project
   const handleSubmit = async (e) => {
@@ -705,15 +729,56 @@ function Dashboard() {
   ) : (
     // Normal Project Display
     <>
-      <div className="flex items-start justify-between gap-3">
-        <h4 className="text-lg font-bold">
-          {project.title}
-        </h4>
+      <div className="flex flex-col gap-3">
+  <div className="flex items-start justify-between gap-3">
+    <h4 className="text-lg font-bold">
+      {project.title}
+    </h4>
 
-        <span className="shrink-0 rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700 dark:bg-blue-950/50 dark:text-blue-300">
-          Project #{project.id}
-        </span>
-      </div>
+    <span className="shrink-0 rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700 dark:bg-blue-950/50 dark:text-blue-300">
+      Project #{project.id}
+    </span>
+  </div>
+
+  {/* Project Status */}
+  <div className="flex flex-wrap items-center justify-between gap-3">
+    <span
+      className={`rounded-full px-3 py-1 text-xs font-semibold ${
+        project.status === 'open'
+          ? 'bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300'
+          : project.status === 'in_progress'
+            ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300'
+            : 'bg-gray-200 text-gray-700 dark:bg-gray-700 dark:text-gray-300'
+      }`}
+    >
+      {project.status === 'in_progress'
+        ? 'In Progress'
+        : project.status === 'completed'
+          ? 'Completed'
+          : 'Open'}
+    </span>
+
+    <select
+      value={project.status}
+      onChange={(e) =>
+        handleProjectStatusChange(project.id, e.target.value)
+      }
+      disabled={updatingProjectStatus === project.id}
+      aria-label={`Change status for ${project.title}`}
+      className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-blue-600 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+    >
+      <option value="open">Open</option>
+      <option value="in_progress">In Progress</option>
+      <option value="completed">Completed</option>
+    </select>
+
+    {updatingProjectStatus === project.id && (
+      <span className="text-xs text-slate-500 dark:text-slate-400">
+        Updating...
+      </span>
+    )}
+  </div>
+</div>
 
       <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-slate-600 dark:text-slate-300">
         {project.description}
