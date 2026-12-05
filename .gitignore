@@ -30,3 +30,9 @@ PROJECT_STATE.md
 
 # Django static files
 staticfiles/
+
+#database backup
+sqlite_backup.json
+sqlite_backup_utf8.json
+sqlite_backup*.json
+db_backup_before_postgresql.sqlite3
