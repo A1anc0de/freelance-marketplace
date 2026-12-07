@@ -6,7 +6,7 @@ import api from '../services/api';
 import ThemeToggle from '../components/ThemeToggle';
 
 function Profile() {
-  const { logout } = useAuth();
+  const { logout, updateUser } = useAuth();
 
   const [profile, setProfile] = useState({
     username: '',
@@ -92,6 +92,12 @@ function Profile() {
 
       setProfile(response.data);
 
+      // Update the authenticated user immediately.
+      updateUser({
+        first_name: response.data.first_name,
+        last_name: response.data.last_name,
+      });
+      
       setNotification({
         type: 'success',
         message: 'Your profile was updated successfully.',

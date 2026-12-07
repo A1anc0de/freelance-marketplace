@@ -14,6 +14,14 @@ export function AuthProvider({ children }) {
     setUser(null);
   };
 
+  const updateUser = (updatedData) => {
+    setUser((previousUser) =>
+      previousUser
+        ? { ...previousUser, ...updatedData }
+        : previousUser
+    );
+  };
+
   const login = async (username, password) => {
     const response = await api.post('/users/token/', {
       username,
@@ -52,7 +60,9 @@ export function AuthProvider({ children }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, login, logout, loading }}>
+    <AuthContext.Provider
+      value={{ user, login, logout, loading, updateUser }}
+    >
       {children}
     </AuthContext.Provider>
   );
