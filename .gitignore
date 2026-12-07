@@ -36,3 +36,7 @@ sqlite_backup.json
 sqlite_backup_utf8.json
 sqlite_backup*.json
 db_backup_before_postgresql.sqlite3
+
+
+# Old pages
+Dashboard_with_slide.jsx

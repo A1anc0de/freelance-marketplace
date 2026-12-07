@@ -6,6 +6,7 @@ import Login from './pages/Login';
 import Register from './pages/Register';
 import Dashboard from './pages/Dashboard';
 import FreelancerDashboard from './pages/FreelancerDashboard';
+import Profile from './pages/Profile';
 import NotFound from './pages/NotFound';
 
 function ProtectedRoute({ children }) {
@@ -50,6 +51,15 @@ function App() {
             {user?.role === 'client'
               ? <Dashboard />
               : <FreelancerDashboard />}
+          </ProtectedRoute>
+        }
+      />
+
+      <Route
+        path="/profile"
+        element={
+          <ProtectedRoute>
+            <Profile />
           </ProtectedRoute>
         }
       />
