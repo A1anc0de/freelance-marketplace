@@ -1,5 +1,5 @@
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import api from '../services/api';
@@ -22,16 +22,25 @@ function Profile() {
     website: '',
   });
 
+  const [savedProfile, setSavedProfile] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [notification, setNotification] = useState(null);
+
+  const formRef = useRef(null);
+
+  const isDirty =
+    savedProfile !== null &&
+    JSON.stringify(profile) !== JSON.stringify(savedProfile);
 
   // Fetch profile information
   useEffect(() => {
     const fetchProfile = async () => {
       try {
         const response = await api.get('/users/profile/');
+
         setProfile(response.data);
+        setSavedProfile(response.data);
       } catch (error) {
         setNotification({
           type: 'error',
@@ -56,6 +65,35 @@ function Profile() {
     return () => clearTimeout(timer);
   }, [notification]);
 
+  // Warn before browser refresh or closing the page
+  useEffect(() => {
+    if (!isDirty) return;
+
+    const handleBeforeUnload = (event) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+
+    window.addEventListener('beforeunload', handleBeforeUnload);
+
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+    };
+  }, [isDirty]);
+
+  // Handle internal navigation
+  const handleNavigation = (event) => {
+    if (isDirty) {
+      const confirmed = window.confirm(
+        'You have unsaved changes. Are you sure you want to leave this page?'
+      );
+
+      if (!confirmed) {
+        event.preventDefault();
+      }
+    }
+  };
+
   // Handle form changes
   const handleChange = (event) => {
     const { name, value } = event.target;
@@ -65,6 +103,33 @@ function Profile() {
       [name]: value,
     }));
   };
+
+  // Calculate profile completion
+  const completionFields =
+    profile.role === 'client'
+      ? [
+          profile.first_name,
+          profile.last_name,
+          profile.bio,
+          profile.location,
+          profile.company_name,
+          profile.website,
+        ]
+      : [
+          profile.first_name,
+          profile.last_name,
+          profile.bio,
+          profile.location,
+          profile.skills,
+          profile.experience,
+          profile.website,
+        ];
+
+  const completedFields = completionFields.filter(
+    (value) => value?.trim()
+  ).length;
+
+  const totalFields = completionFields.length;
 
   // Save profile information
   const handleSubmit = async (event) => {
@@ -91,13 +156,14 @@ function Profile() {
       );
 
       setProfile(response.data);
+      setSavedProfile(response.data);
 
-      // Update the authenticated user immediately.
+      // Synchronize the authenticated user
       updateUser({
         first_name: response.data.first_name,
         last_name: response.data.last_name,
       });
-      
+
       setNotification({
         type: 'success',
         message: 'Your profile was updated successfully.',
@@ -168,9 +234,9 @@ function Profile() {
       <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
 
-          {/* Brand */}
           <Link
             to="/dashboard"
+            onClick={handleNavigation}
             className="flex shrink-0 items-center gap-2.5"
           >
             <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-sm font-extrabold text-white shadow-sm">
@@ -182,12 +248,12 @@ function Profile() {
             </span>
           </Link>
 
-          {/* Account Actions */}
           <div className="flex shrink-0 items-center gap-2 sm:gap-3">
             <ThemeToggle />
 
             <Link
               to="/dashboard"
+              onClick={handleNavigation}
               className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
             >
               Dashboard
@@ -195,7 +261,15 @@ function Profile() {
 
             <button
               type="button"
-              onClick={logout}
+              onClick={() => {
+                if (isDirty && !window.confirm(
+                  'You have unsaved changes. Are you sure you want to log out?'
+                )) {
+                  return;
+                }
+
+                logout();
+              }}
               className="rounded-lg bg-red-50 px-3 py-2 text-sm font-semibold text-red-600 transition hover:bg-red-100 dark:bg-red-950/30 dark:text-red-400 dark:hover:bg-red-950/60"
             >
               Logout
@@ -222,7 +296,7 @@ function Profile() {
           </p>
         </div>
 
-        {/* Profile Header Card */}
+        {/* Profile Header */}
         <div className="mb-6 rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-6">
           <div className="flex items-center gap-4 sm:gap-5">
 
@@ -230,7 +304,7 @@ function Profile() {
               {initials}
             </div>
 
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <h2 className="truncate text-xl font-bold text-slate-900 dark:text-white sm:text-2xl">
                 {displayName}
               </h2>
@@ -240,14 +314,28 @@ function Profile() {
               </p>
 
               <p className="mt-2 text-xs text-slate-400 dark:text-slate-500">
-                Update your information to keep your profile current.
+                {profile.role === 'client' ? 'Client Account' : 'Freelancer Account'}
               </p>
             </div>
+          </div>
+
+          <div className="mt-5 border-t border-slate-100 pt-4 dark:border-slate-800">
+            <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
+              Profile details completed: {completedFields} of {totalFields}
+            </p>
+
+            <p className="mt-1 text-xs text-slate-400 dark:text-slate-500">
+              Adding more information helps others understand your profile. All profile details are optional.
+            </p>
           </div>
         </div>
 
         {/* Profile Form */}
-        <form onSubmit={handleSubmit} className="space-y-6">
+        <form
+          ref={formRef}
+          onSubmit={handleSubmit}
+          className="space-y-6"
+        >
 
           {/* Account Details */}
           <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-7">
@@ -272,7 +360,7 @@ function Profile() {
                 <input
                   id="username"
                   type="text"
-                  value={profile.username}
+                  value={profile.username || ''}
                   readOnly
                   className={readOnlyClass}
                 />
@@ -290,7 +378,7 @@ function Profile() {
                 <input
                   id="email"
                   type="email"
-                  value={profile.email}
+                  value={profile.email || ''}
                   readOnly
                   className={readOnlyClass}
                 />
@@ -380,9 +468,14 @@ function Profile() {
                   value={profile.bio || ''}
                   onChange={handleChange}
                   rows={4}
+                  maxLength={1000}
                   placeholder="Write a short introduction about yourself..."
                   className={`${inputClass} resize-y`}
                 />
+
+                <p className="mt-1.5 text-right text-xs text-slate-400">
+                  {(profile.bio || '').length}/1000 characters
+                </p>
               </div>
 
               {/* Client-specific field */}
@@ -419,9 +512,14 @@ function Profile() {
                       value={profile.skills || ''}
                       onChange={handleChange}
                       rows={3}
+                      maxLength={1000}
                       placeholder="E.g. React, Django, Python, UI Design..."
                       className={`${inputClass} resize-y`}
                     />
+
+                    <p className="mt-1.5 text-right text-xs text-slate-400">
+                      {(profile.skills || '').length}/1000 characters
+                    </p>
                   </div>
 
                   <div>
@@ -435,9 +533,14 @@ function Profile() {
                       value={profile.experience || ''}
                       onChange={handleChange}
                       rows={4}
+                      maxLength={2000}
                       placeholder="Describe your professional experience..."
                       className={`${inputClass} resize-y`}
                     />
+
+                    <p className="mt-1.5 text-right text-xs text-slate-400">
+                      {(profile.experience || '').length}/2000 characters
+                    </p>
                   </div>
                 </>
               )}
@@ -460,30 +563,67 @@ function Profile() {
                 <p className="mt-1.5 text-xs text-slate-400">
                   Add your website or portfolio if you have one.
                 </p>
+
+                {profile.website?.trim() && (
+                  <a
+                    href={profile.website}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mt-2 inline-block break-all text-sm font-medium text-blue-600 hover:underline dark:text-blue-400"
+                  >
+                    Visit your website
+                  </a>
+                )}
               </div>
 
             </div>
           </section>
 
+          {/* Empty Profile Guidance */}
+          {completedFields === 0 && (
+            <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 dark:border-blue-900 dark:bg-blue-950/30">
+              <p className="text-sm font-medium text-blue-800 dark:text-blue-300">
+                Your profile is currently empty.
+              </p>
+
+              <p className="mt-1 text-sm text-blue-700 dark:text-blue-400">
+                You can add your details whenever you are ready. Completing your profile is optional.
+              </p>
+            </div>
+          )}
+
           {/* Save Actions */}
-          <div className="flex flex-col-reverse gap-3 rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:flex-row sm:justify-end sm:p-6">
+          <div className="flex flex-col-reverse gap-3 rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:flex-row sm:items-center sm:justify-between sm:p-6">
 
-            <Link
-              to="/dashboard"
-              className="rounded-lg border border-slate-300 px-6 py-3 text-center text-sm font-semibold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-            >
-              Cancel
-            </Link>
+            <div>
+              {isDirty && (
+                <p className="text-xs font-medium text-amber-600 dark:text-amber-400">
+                  You have unsaved changes.
+                </p>
+              )}
+            </div>
 
-            <button
-              type="submit"
-              disabled={saving}
-              className="rounded-lg bg-blue-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {saving ? 'Saving Changes...' : 'Save Changes'}
-            </button>
+            <div className="flex flex-col gap-3 sm:flex-row">
 
+              <Link
+                to="/dashboard"
+                onClick={handleNavigation}
+                className="rounded-lg border border-slate-300 px-6 py-3 text-center text-sm font-semibold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+              >
+                Cancel
+              </Link>
+
+              <button
+                type="submit"
+                disabled={saving || !isDirty}
+                className="rounded-lg bg-blue-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {saving ? 'Saving Changes...' : 'Save Changes'}
+              </button>
+
+            </div>
           </div>
+
         </form>
 
         {/* Footer */}
