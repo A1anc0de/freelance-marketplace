@@ -83,6 +83,11 @@ class ApplicationDetailView(generics.RetrieveUpdateAPIView):
                 'You can only manage applications for your own projects.'
             )
 
+        if set(self.request.data.keys()) != {'status'}:
+            raise ValidationError(
+                'You can only update application status.'
+            )
+
         status = self.request.data.get('status')
 
         if status not in [

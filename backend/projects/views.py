@@ -30,9 +30,16 @@ class ProjectListCreateView(generics.ListCreateAPIView):
 
 
 class ProjectDetailView(generics.RetrieveUpdateDestroyAPIView):
-    queryset = Project.objects.all()
     serializer_class = ProjectSerializer
     permission_classes = [permissions.IsAuthenticated]
+
+    def get_queryset(self):
+        user = self.request.user
+
+        if user.role == 'client':
+            return Project.objects.filter(owner=user)
+
+        return Project.objects.all()
 
     def perform_update(self, serializer):
         if serializer.instance.owner != self.request.user:

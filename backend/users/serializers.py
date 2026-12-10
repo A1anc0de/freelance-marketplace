@@ -48,12 +48,15 @@ class ProfileSerializer(serializers.ModelSerializer):
     )
 
     first_name = serializers.CharField(
-        source='user.first_name',
-        required=False
+    source='user.first_name',
+    required=False,
+    allow_blank=True
     )
+
     last_name = serializers.CharField(
         source='user.last_name',
-        required=False
+        required=False,
+        allow_blank=True
     )
 
     class Meta:
